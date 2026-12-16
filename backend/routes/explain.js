@@ -63,4 +63,40 @@ function sanitize(ai) {
 
 router.post('/', async (req, res) => {
   const { repoName, errorText } = req.body || {};
-  if (typeof repoName !== 'string' || typeof errorText !== 'string' ||
+  if (typeof repoName !== 'string' || typeof errorText !== 'string' || !repoName.trim() || !errorText.trim()) {
+    return res.status(400).json({ error: 'repoName and errorText are required.' });
+  }
+  if (repoName.length > MAX_REPO_NAME_LENGTH) {
+    return res.status(400).json({ error: 'Invalid repoName.' });
+  }
+
+  // Cap the pasted error so huge logs can't inflate the AI prompt/cost
+  const trimmedError = errorText.slice(0, MAX_ERROR_LENGTH);
+
+  try {
+    // getLatest ignores the commit SHA: the explainer only reads what was already analyzed.
+    const cached = cache.getLatest(repoName);
+    const analysis = cached ? normalizeAnalysis(cached) : { files: [], architecture: '' };
+
+    const parsed = parseError(trimmedError, analysis.files.map(f => f.path));
+    const matchedInfo = parsed.matched.slice(0, 5).map(m => ({
+      ...m,
+      summary: (analysis.files.find(f => f.path === m.path) || {}).summary || '',
+    }));
+    const general = matchedInfo.length === 0;
+
+    const base = { kind: parsed.kind, general, matched: parsed.matched, hiddenFrames: parsed.hiddenFrames };
+    try {
+      const ai = await askGeminiJSON(buildPrompt({ parsed, matchedInfo, architecture: analysis.architecture, general }));
+      return res.json({ ...base, explanation: sanitize(ai) });
+    } catch (err) {
+      console.error('explain: Gemini failed:', err.message);
+      return res.json({ ...base, explanation: null, degraded: true });
+    }
+  } catch (err) {
+    console.error('explain error:', err);
+    return res.status(500).json({ error: 'Could not explain that error. Please try again.' });
+  }
+});
+
+module.exports = router;
