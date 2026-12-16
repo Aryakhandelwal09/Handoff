@@ -1,13 +1,25 @@
 /**
- * Decides which files from a repo's file tree are worth sending to Claude.
+ * Decides which files from a repo's file tree are worth sending to the AI model.
  * Doesn't fetch content — just picks paths, in priority order.
  */
 
-const SKIP_DIRS = ["node_modules", "dist", "build", ".git", "vendor", "coverage", "__pycache__"];
+const SKIP_DIRS = [
+  "node_modules", "dist", "build", ".git", "vendor", "coverage",
+  "__pycache__", ".next", ".venv", "venv", "target"
+];
+
 const SKIP_EXTENSIONS = [
   ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp",
   ".woff", ".woff2", ".ttf", ".eot",
-  ".lock", ".map", ".min.js"
+  ".pdf", ".zip", ".tar", ".gz", ".mp4", ".mp3", ".mov",
+  ".lock", ".map", ".min.js", ".min.css",
+  // Secrets: never send these to an AI provider, even if committed by mistake
+  ".pem", ".key", ".p12", ".pfx", ".sqlite", ".db"
+];
+
+// Exact file names to skip (lockfiles are huge and useless for onboarding)
+const SKIP_FILE_NAMES = [
+  "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "npm-shrinkwrap.json"
 ];
 
 const ENTRY_POINT_NAMES = [
@@ -18,8 +30,15 @@ const CONFIG_NAMES = ["package.json", "requirements.txt", "pyproject.toml", "go.
 
 function isSkippable(path) {
   const lower = path.toLowerCase();
+  const fileName = lower.split("/").pop();
+
   if (SKIP_DIRS.some(dir => lower.includes(`/${dir}/`) || lower.startsWith(`${dir}/`))) return true;
   if (SKIP_EXTENSIONS.some(ext => lower.endsWith(ext))) return true;
+  if (SKIP_FILE_NAMES.includes(fileName)) return true;
+
+  // .env, .env.local, .env.production etc. (but allow .env.example / .env.sample)
+  if (/^\.env/.test(fileName) && !/\.(example|sample|template)$/.test(fileName)) return true;
+
   return false;
 }
 

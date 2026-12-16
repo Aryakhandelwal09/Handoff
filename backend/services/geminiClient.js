@@ -36,6 +36,10 @@ Rules:
 - The checklist should have 4-6 items, ordered logically.
 - Respond with valid JSON only. Do not wrap it in \`\`\`json or any other text.`;
 
+const MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+const REQUEST_TIMEOUT_MS = 45000;
+
 function buildUserMessage(repoName, tree, files) {
   const treeText = tree.slice(0, 300).join("\n");
   const filesText = files
@@ -52,45 +56,75 @@ ${filesText}`;
 }
 
 /**
- * Calls the Gemini API and returns the parsed schema object.
+ * Shared Gemini call: API key goes in a header (not the URL, so it can't leak
+ * into logs), with a timeout, and raw API error bodies are logged server-side
+ * instead of being sent back to the client.
  */
-async function analyzeWithGemini(repoName, tree, files) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error("Server is missing GEMINI_API_KEY — set it in .env.");
+async function callGemini(body) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("Server is missing GEMINI_API_KEY — set it in the environment.");
   }
 
-  const model = "gemini-3.6-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [
-        { role: "user", parts: [{ text: buildUserMessage(repoName, tree, files) }] }
-      ],
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 4000,
-        responseMimeType: "application/json"
-      }
-    })
-  });
+  let response;
+  try {
+    response = await fetch(GEMINI_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+  } catch (err) {
+    console.error("Gemini request failed:", err.message);
+    throw new Error("The AI service did not respond in time. Please try again.");
+  }
 
   if (!response.ok) {
     const errText = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${errText.slice(0, 200)}`);
+    console.error(`Gemini API error (${response.status}):`, errText.slice(0, 300));
+    const error = new Error(`The AI service is unavailable right now (status ${response.status}).`);
+    error.status = response.status;
+    throw error;
   }
 
   const data = await response.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  return parts.map(p => p.text ?? "").join("").trim();
+}
 
+/** Parses JSON, tolerating accidental ```json fences around it. */
+function parseJSON(rawText, failureMessage) {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
   try {
-    return JSON.parse(rawText);
+    return JSON.parse(cleaned);
   } catch (err) {
-    throw new Error("Analysis failed — the model response could not be parsed as JSON.");
+    throw new Error(failureMessage);
   }
+}
+
+/**
+ * Calls the Gemini API and returns the parsed schema object.
+ */
+async function analyzeWithGemini(repoName, tree, files) {
+  const rawText = await callGemini({
+    system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents: [
+      { role: "user", parts: [{ text: buildUserMessage(repoName, tree, files) }] }
+    ],
+    generationConfig: {
+      temperature: 0.4,
+      maxOutputTokens: 4000,
+      responseMimeType: "application/json"
+    }
+  });
+
+  return parseJSON(rawText, "Analysis failed — the model response could not be parsed as JSON.");
 }
 
 /**
@@ -100,12 +134,8 @@ async function analyzeWithGemini(repoName, tree, files) {
  * cheap request instead of a full re-analysis.
  */
 async function personalizeSummary(repoName, baseSummary, nodes, length, technicalLevel) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error("Server is missing GEMINI_API_KEY — set it in .env.");
-  }
-
   const nodesContext = nodes
-    .map(n => `- ${n.name}: ${n.explanation}`)
+    .map(n => `- ${String(n?.name ?? "").slice(0, 100)}: ${String(n?.explanation ?? "").slice(0, 500)}`)
     .join("\n");
 
   const lengthInstruction = length === "detailed"
@@ -128,25 +158,11 @@ ${levelInstruction}
 
 Respond with ONLY the rewritten summary text — no preamble, no quotes, no JSON, just the plain text.`;
 
-  const model = "gemini-3.6-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.4, maxOutputTokens: 300 }
-    })
+  const text = await callGemini({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.4, maxOutputTokens: 300 }
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${errText.slice(0, 200)}`);
-  }
-
-  const data = await response.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
   if (!text) throw new Error("Personalized summary came back empty — try again.");
   return text;
 }
@@ -155,39 +171,16 @@ Respond with ONLY the rewritten summary text — no preamble, no quotes, no JSON
  * Sends a prompt and returns the parsed JSON object. Used by the error explainer.
  */
 async function askGeminiJSON(prompt) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error("Server is missing GEMINI_API_KEY — set it in .env.");
-  }
-
-  const model = "gemini-3.6-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 1500,
-        responseMimeType: "application/json"
-      }
-    })
+  const rawText = await callGemini({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 1500,
+      responseMimeType: "application/json"
+    }
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${errText.slice(0, 200)}`);
-  }
-
-  const data = await response.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-
-  try {
-    return JSON.parse(rawText);
-  } catch (err) {
-    throw new Error("The error explanation could not be parsed as JSON.");
-  }
+  return parseJSON(rawText, "The error explanation could not be parsed as JSON.");
 }
 
 module.exports = { analyzeWithGemini, personalizeSummary, askGeminiJSON, buildUserMessage, SYSTEM_PROMPT };

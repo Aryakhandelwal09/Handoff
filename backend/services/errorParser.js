@@ -4,6 +4,8 @@
 // files Handoff analyzed.
 
 const MAX_CHARS = 6000;
+// Very long single lines (minified bundles etc.) make the path regexes slow, so cap them
+const MAX_LINE_CHARS = 1000;
 
 const PATTERNS = [
   /File "([^"]+)", line (\d+)/g, // Python
@@ -13,7 +15,8 @@ const PATTERNS = [
 
 const FRAMEWORK_PATH = /(^|\/)(node_modules|site-packages|dist-packages)(\/|$)/;
 const NODE_INTERNAL = /\bat\s.*\(?node:|\(internal\//;
-const SETUP = /npm ERR!|ERESOLVE|EADDRINUSE|Unsupported engine|command not found|gyp ERR/i;
+// Covers both the old "npm ERR!" and the newer "npm error" output
+const SETUP = /npm ERR!|npm error|ERESOLVE|EADDRINUSE|Unsupported engine|command not found|gyp ERR/i;
 const BUILD = /\[vite\]|vite:|webpack|Module build failed|Failed to compile|Failed to resolve import|rollup|esbuild|\bTS\d{4}\b|eslint/i;
 
 function toFrame(m) {
@@ -78,7 +81,7 @@ function matchFiles(frames, repoPaths) {
 
 function parseError(rawText, repoPaths = []) {
   const text = String(rawText || '').slice(0, MAX_CHARS);
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r?\n/).map(l => l.slice(0, MAX_LINE_CHARS));
   const { frames, keep, internal } = extract(lines);
   return {
     kind: classify(text),

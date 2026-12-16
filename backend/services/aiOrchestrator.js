@@ -13,21 +13,19 @@ async function analyzeWithFallback(repoName, tree, files) {
     { name: "OpenRouter", fn: analyzeWithOpenRouter }
   ];
 
-  const errors = [];
   for (const attempt of attempts) {
     try {
       const result = await attempt.fn(repoName, tree, files);
       return { ...result, degraded: false, provider: attempt.name };
     } catch (err) {
-      errors.push(`${attempt.name}: ${err.message}`);
+      // Details stay in the server logs, never in the client response
+      console.error(`${attempt.name} analysis failed:`, err.message);
     }
   }
 
-  const readmeFile = files.find(f => /readme/i.test(f.path));
+  const readmeFile = files.find(f => /(^|\/)readme(\.[a-z]+)?$/i.test(f.path));
   if (!readmeFile) {
-    throw new Error(
-      `All AI providers failed and no README was found to fall back to. (${errors.join(" | ")})`
-    );
+    throw new Error("All AI providers failed and no README was found to fall back to.");
   }
 
   return {
@@ -36,7 +34,7 @@ async function analyzeWithFallback(repoName, tree, files) {
     checklist: [],
     degraded: true,
     provider: "readme-fallback",
-    degradedReason: `AI analysis unavailable right now (${errors.join(" | ")}). Showing the repo's README instead.`
+    degradedReason: "AI analysis is unavailable right now. Showing the repo's README instead."
   };
 }
 

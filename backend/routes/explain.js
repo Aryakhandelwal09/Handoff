@@ -10,6 +10,9 @@ const { askGeminiJSON } = require('../services/geminiClient');
 
 const router = express.Router();
 
+const MAX_ERROR_LENGTH = 10000;
+const MAX_REPO_NAME_LENGTH = 200;
+
 // Matches what the analysis pipeline saves: { summary, nodes: [{ path, name, explanation, ... }], checklist }
 function normalizeAnalysis(a) {
   const files = (a.nodes || [])
@@ -60,29 +63,4 @@ function sanitize(ai) {
 
 router.post('/', async (req, res) => {
   const { repoName, errorText } = req.body || {};
-  if (typeof repoName !== 'string' || typeof errorText !== 'string' || !errorText.trim()) {
-    return res.status(400).json({ error: 'repoName and errorText are required.' });
-  }
-
-  // getLatest ignores the commit SHA: the explainer only reads what was already analyzed.
-  const cached = cache.getLatest(repoName);
-  const analysis = cached ? normalizeAnalysis(cached) : { files: [], architecture: '' };
-
-  const parsed = parseError(errorText, analysis.files.map(f => f.path));
-  const matchedInfo = parsed.matched.slice(0, 5).map(m => ({
-    ...m,
-    summary: (analysis.files.find(f => f.path === m.path) || {}).summary || '',
-  }));
-  const general = matchedInfo.length === 0;
-
-  const base = { kind: parsed.kind, general, matched: parsed.matched, hiddenFrames: parsed.hiddenFrames };
-  try {
-    const ai = await askGeminiJSON(buildPrompt({ parsed, matchedInfo, architecture: analysis.architecture, general }));
-    return res.json({ ...base, explanation: sanitize(ai) });
-  } catch (err) {
-    console.error('explain: Gemini failed:', err.message);
-    return res.json({ ...base, explanation: null, degraded: true });
-  }
-});
-
-module.exports = router;
+  if (typeof repoName !== 'string' || typeof errorText !== 'string' ||

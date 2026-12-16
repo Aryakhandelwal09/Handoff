@@ -6,10 +6,10 @@ const { getCached, saveToCache } = require("../services/cache");
 const router = express.Router();
 
 router.post("/analyze", async (req, res) => {
-  const { repoUrl } = req.body;
+  const repoUrl = typeof req.body?.repoUrl === "string" ? req.body.repoUrl.trim() : "";
 
-  if (!repoUrl || typeof repoUrl !== "string") {
-    return res.status(400).json({ error: "Please provide a repo URL." });
+  if (!repoUrl || repoUrl.length > 300) {
+    return res.status(400).json({ error: "Please provide a valid repo URL." });
   }
 
   try {
@@ -36,11 +36,17 @@ router.post("/analyze", async (req, res) => {
 
     return res.json({ repoName, ...analysis, fromCache: false });
   } catch (err) {
-    const message = err.message || "Something went wrong analyzing that repo.";
-    const status = message.includes("not found") ? 404
-      : message.includes("rate limit") ? 429
-      : 500;
-    return res.status(status).json({ error: message });
+    console.error("Analyze error:", err);
+
+    const message = err.message || "";
+    if (message.includes("not found")) {
+      return res.status(404).json({ error: message });
+    }
+    if (message.includes("rate limit")) {
+      return res.status(429).json({ error: message });
+    }
+    // Don't leak internal error details to the client
+    return res.status(500).json({ error: "Something went wrong analyzing that repo. Please try again." });
   }
 });
 
