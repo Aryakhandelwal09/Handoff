@@ -6,8 +6,7 @@
 const express = require('express');
 const { parseError } = require('../services/errorParser');
 const cache = require('../services/cache');
-const { askGeminiJSON } = require('../services/geminiClient');
-
+const { askOpenRouterJSON } = require('../services/openRouterClient');
 const router = express.Router();
 
 const MAX_ERROR_LENGTH = 10000;

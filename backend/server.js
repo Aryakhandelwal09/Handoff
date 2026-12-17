@@ -9,7 +9,7 @@ const explainRoute = require("./routes/explain");
 const { createRateLimiter } = require("./middleware/rateLimiter");
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 3001;
 
 // Needed on Render so the rate limiter sees the real user IP
 app.set("trust proxy", 1);
@@ -39,9 +39,12 @@ app.get("/health", (req, res) => res.json({ status: "ok" }));
 // 20 explanations per IP per hour — protects your AI API quota
 app.use("/api/explain", createRateLimiter({ windowMs: 60 * 60 * 1000, max: 20 }), explainRoute);
 
-// 5 analyses per IP per hour
-app.use("/api", createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5 }));
+// 10 analyses per IP per hour (the main AI cost)
+app.use("/api/analyze", createRateLimiter({ windowMs: 60 * 60 * 1000, max: 10 }));
 app.use("/api", analyzeRoute);
+
+// 30 summary rewrites per IP per hour (small, cheap requests)
+app.use("/api/summary", createRateLimiter({ windowMs: 60 * 60 * 1000, max: 30 }));
 app.use("/api", summaryRoute);
 
 app.listen(PORT, () => {

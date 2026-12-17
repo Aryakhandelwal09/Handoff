@@ -1,26 +1,70 @@
 const { selectCandidateFiles, truncateFiles } = require("./fileSelector");
 
 const GITHUB_API = "https://api.github.com";
+const REQUEST_TIMEOUT_MS = 15000;
+const NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 function parseRepoUrl(url) {
-  const cleaned = url.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const parts = cleaned.replace(/^github\.com\//, "").split("/");
+  let cleaned = String(url).trim();
+
+  // Only github.com links are allowed (prevents the backend being pointed elsewhere)
+  const hostMatch = cleaned.match(/^(?:https?:\/\/)?(?:www\.)?([^/]+)\//i);
+  if (hostMatch && hostMatch[1].toLowerCase() !== "github.com") {
+    throw new Error("Only github.com repo links are supported.");
+  }
+
+  cleaned = cleaned
+    .replace(/^https?:\/\//i, "")
+    .replace(/^www\./i, "")
+    .replace(/^github\.com\//i, "")
+    .split(/[?#]/)[0]
+    .replace(/\/+$/, "");
+
+  const parts = cleaned.split("/");
   if (parts.length < 2) throw new Error("Could not parse a repo owner/name from that URL.");
-  return { owner: parts[0], repo: parts[1] };
+
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, "");
+
+  if (!NAME_PATTERN.test(owner) || !NAME_PATTERN.test(repo)) {
+    throw new Error("Could not parse a repo owner/name from that URL.");
+  }
+
+  return { owner, repo };
 }
 
 function authHeaders() {
-  const headers = { "Accept": "application/vnd.github+json" };
+  const headers = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "handoff-app"
+  };
   if (process.env.GITHUB_TOKEN) {
     headers["Authorization"] = `Bearer ${process.env.GITHUB_TOKEN}`;
   }
   return headers;
 }
 
+async function githubFetch(url) {
+  try {
+    return await fetch(url, {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+  } catch (err) {
+    throw new Error("Could not reach GitHub — please try again.");
+  }
+}
+
+function checkRateLimit(res) {
+  if (res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0")) {
+    throw new Error("GitHub rate limit hit — try again in a bit.");
+  }
+}
+
 async function fetchDefaultBranch(owner, repo) {
-  const res = await fetch(`${GITHUB_API}/repos/${owner}/${repo}`, { headers: authHeaders() });
+  const res = await githubFetch(`${GITHUB_API}/repos/${owner}/${repo}`);
   if (res.status === 404) throw new Error("Repo not found — check the URL is correct and the repo is public.");
-  if (res.status === 403) throw new Error("GitHub rate limit hit — try again in a bit.");
+  checkRateLimit(res);
   if (!res.ok) throw new Error(`GitHub API error (${res.status})`);
   const data = await res.json();
   return data.default_branch;
@@ -32,9 +76,10 @@ async function fetchDefaultBranch(owner, repo) {
  * full file tree.
  */
 async function getLatestCommitSha(owner, repo, branch) {
-  const res = await fetch(`${GITHUB_API}/repos/${owner}/${repo}/branches/${branch}`, {
-    headers: authHeaders()
-  });
+  const res = await githubFetch(
+    `${GITHUB_API}/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}`
+  );
+  checkRateLimit(res);
   if (!res.ok) throw new Error(`Could not fetch latest commit (${res.status})`);
   const data = await res.json();
   return data.commit.sha;
@@ -52,10 +97,10 @@ async function getRepoMeta(repoUrl) {
 }
 
 async function fetchFileTree(owner, repo, branch) {
-  const res = await fetch(
-    `${GITHUB_API}/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`,
-    { headers: authHeaders() }
+  const res = await githubFetch(
+    `${GITHUB_API}/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`
   );
+  checkRateLimit(res);
   if (!res.ok) throw new Error(`Could not fetch file tree (${res.status})`);
   const data = await res.json();
   return data.tree
@@ -64,14 +109,20 @@ async function fetchFileTree(owner, repo, branch) {
 }
 
 async function fetchFileContent(owner, repo, path, branch) {
-  const res = await fetch(
-    `${GITHUB_API}/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}?ref=${branch}`,
-    { headers: authHeaders() }
-  );
-  if (!res.ok) return null;
-  const data = await res.json();
-  if (data.encoding !== "base64" || !data.content) return null;
-  return Buffer.from(data.content, "base64").toString("utf-8");
+  // Encode each path segment separately so the "/" separators stay intact
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  try {
+    const res = await githubFetch(
+      `${GITHUB_API}/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.encoding !== "base64" || !data.content) return null;
+    return Buffer.from(data.content, "base64").toString("utf-8");
+  } catch (err) {
+    // One unreadable file shouldn't fail the whole analysis
+    return null;
+  }
 }
 
 /**
@@ -83,11 +134,14 @@ async function fetchRepoFilesAndTree(owner, repo, branch) {
 
   const candidatePaths = selectCandidateFiles(tree, 20);
 
-  const fetched = [];
-  for (const path of candidatePaths) {
-    const content = await fetchFileContent(owner, repo, path, branch);
-    if (content !== null) fetched.push({ path, content });
-  }
+  // Fetched in parallel — much faster than one-by-one, order is preserved
+  const contents = await Promise.all(
+    candidatePaths.map(path => fetchFileContent(owner, repo, path, branch))
+  );
+
+  const fetched = candidatePaths
+    .map((path, i) => ({ path, content: contents[i] }))
+    .filter(f => f.content !== null);
 
   const files = truncateFiles(fetched, 500, 50000);
 
