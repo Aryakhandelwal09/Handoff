@@ -1,0 +1,210 @@
+{
+  "summary": "FOLIO is a digital book library with a Netflix-inspired dark theme, featuring user authentication, book browsing, reading history tracking, and AI-generated chapter content. The project uses a Node.js/Express backend with SQLite for data persistence and a vanilla HTML/CSS/JS frontend served via Python's http.server. The backend exposes REST APIs for auth, books, reading history, and recommendations, while the frontend provides a cinematic dashboard and immersive reader experience.",
+  "nodes": [
+    {
+      "id": "readme",
+      "name": "README.md",
+      "path": "/README.md",
+      "category": "entry",
+      "role": [
+        "fullstack",
+        "pm"
+      ],
+      "readingOrderStep": 1,
+      "connections": [
+        "backend-package",
+        "backend-server",
+        "frontend-app"
+      ],
+      "explanation": "Project overview with features, tech stack, and step-by-step local run instructions using two terminals (backend on port 4000, frontend on 5500). Essential starting point for any newcomer.",
+      "flags": []
+    },
+    {
+      "id": "backend-package",
+      "name": "package.json",
+      "path": "/Backend/package.json",
+      "category": "config",
+      "role": [
+        "backend",
+        "fullstack"
+      ],
+      "readingOrderStep": 2,
+      "connections": [
+        "backend-server"
+      ],
+      "explanation": "Defines backend dependencies (express, cors) and the start script (node server.js). Node 22.5.0+ required. Run `npm install` here before starting the server.",
+      "flags": []
+    },
+    {
+      "id": "backend-server",
+      "name": "server.js",
+      "path": "/Backend/server.js",
+      "category": "core",
+      "role": [
+        "backend",
+        "fullstack"
+      ],
+      "readingOrderStep": 3,
+      "connections": [
+        "backend-db",
+        "backend-auth",
+        "backend-chaptertext"
+      ],
+      "explanation": "Express app entry point. Sets up CORS, JSON parsing, and all API routes: auth (signup/login/logout/me), books (list, search, detail, generated content), reading history (CRUD, stats, activity), and recommendations. Runs on port 4000.",
+      "flags": [
+        "dense route file — consider splitting into routers as project grows"
+      ]
+    },
+    {
+      "id": "backend-db",
+      "name": "db.js",
+      "path": "/Backend/db.js",
+      "category": "data",
+      "role": [
+        "backend",
+        "fullstack"
+      ],
+      "readingOrderStep": 4,
+      "connections": [
+        "backend-auth",
+        "backend-server"
+      ],
+      "explanation": "Initializes SQLite database (folio.db), creates tables (profiles, books, reading_history, activity_log, sessions), and runs migrations on startup: adds cover_url/password_hash columns, fixes Open Library cover URLs, swaps demo titles for real books with covers, seeds demo profiles (Alex, Guest, Priya) and activity log. Uses node:sqlite (built-in, no native deps).",
+      "flags": [
+        "self-healing migrations run on every start — safe but watch for unexpected data changes"
+      ]
+    },
+    {
+      "id": "backend-auth",
+      "name": "auth.js",
+      "path": "/Backend/auth.js",
+      "category": "core",
+      "role": [
+        "backend",
+        "fullstack"
+      ],
+      "readingOrderStep": 5,
+      "connections": [
+        "backend-db",
+        "backend-server"
+      ],
+      "explanation": "Authentication utilities using Node's built-in crypto: scrypt password hashing (salt:hash format), timing-safe verification, secure token generation, and Express middleware (requireAuth, requireOwnProfile). No external auth packages — lightweight and zero native dependencies.",
+      "flags": [
+        "no password reset flow implemented — would need new endpoint and token storage"
+      ]
+    },
+    {
+      "id": "backend-chaptertext",
+      "name": "Chaptertext.js",
+      "path": "/Backend/Chaptertext.js",
+      "category": "core",
+      "role": [
+        "backend"
+      ],
+      "readingOrderStep": 6,
+      "connections": [
+        "backend-server"
+      ],
+      "explanation": "Deterministically generates genre-flavored chapter text for the reader using a seeded PRNG (mulberry32). Each book gets consistent chapters across sessions based on title+ID, enabling stable progress tracking. Contains genre-specific vocabulary banks (fantasy, scifi, mystery, classic, romance, nonfiction).",
+      "flags": [
+        "demo-only content — replace with real book text for production"
+      ]
+    },
+    {
+      "id": "frontend-app",
+      "name": "app.js",
+      "path": "/Frontend/app.js",
+      "category": "core",
+      "role": [
+        "frontend",
+        "fullstack"
+      ],
+      "readingOrderStep": 7,
+      "connections": [
+        "backend-server"
+      ],
+      "explanation": "Main dashboard logic: fetches books/history/recommendations, renders Netflix-style shelves with horizontal scrolling, hero section, search, and book modals. Handles auth via requireLogin() (redirects to index.html if no token). Calls Api module (not shown) for backend communication. Manages ambient background (initAmbient).",
+      "flags": [
+        "depends on Api module and GENRES constant from other frontend files — check index.html for script load order"
+      ]
+    },
+    {
+      "id": "frontend-index",
+      "name": "index.html",
+      "path": "/Frontend/index.html",
+      "category": "entry",
+      "role": [
+        "frontend",
+        "fullstack"
+      ],
+      "readingOrderStep": 8,
+      "connections": [
+        "frontend-app",
+        "frontend-reader"
+      ],
+      "explanation": "Sign-in page (login/signup forms) and entry point. Loads app.js after successful auth. Not in provided contents but referenced in README and app.js (requireLogin redirects here).",
+      "flags": [
+        "not in provided file contents — verify actual implementation"
+      ]
+    },
+    {
+      "id": "frontend-reader",
+      "name": "Reader.html",
+      "path": "/Frontend/Reader.html",
+      "category": "core",
+      "role": [
+        "frontend"
+      ],
+      "readingOrderStep": null,
+      "connections": [
+        "frontend-app",
+        "backend-server"
+      ],
+      "explanation": "Dedicated reading view (opened via ?book=ID). Fetches generated chapter content from /api/books/:id/content. Not in provided contents but linked from app.js hero/modal buttons.",
+      "flags": [
+        "not in provided file contents — verify actual implementation"
+      ]
+    },
+    {
+      "id": "backend-folio-db",
+      "name": "folio.db",
+      "path": "/Backend/folio.db",
+      "category": "data",
+      "role": [
+        "backend"
+      ],
+      "readingOrderStep": null,
+      "connections": [
+        "backend-db"
+      ],
+      "explanation": "SQLite database file created/updated by db.js. Contains all tables and seeded data. Binary file — inspect with SQLite CLI or DB Browser for SQLite.",
+      "flags": [
+        "binary file — do not edit directly; migrations in db.js handle schema changes"
+      ]
+    }
+  ],
+  "checklist": [
+    {
+      "text": "Read README.md and run the two-terminal startup (backend `npm start` in /Backend, frontend `py -m http.server 5500 --directory .\\Frontend`)"
+    },
+    {
+      "text": "Open http://localhost:5500/index.html and create an account to explore the dashboard",
+      "warning": "Demo password for seeded profiles is 'reader123'"
+    },
+    {
+      "text": "Examine Backend/server.js to understand all API endpoints and request/response shapes"
+    },
+    {
+      "text": "Review Backend/db.js migrations — they run on every server start and modify data",
+      "warning": "Migrations are idempotent but alter cover_url, swap book titles, and seed profiles/activity"
+    },
+    {
+      "text": "Trace a book click: Frontend/app.js → openModal → Reader.html → /api/books/:id/content → Backend/Chaptertext.js"
+    },
+    {
+      "text": "Check Frontend/index.html and Reader.html (not provided) for script load order and auth flow"
+    }
+  ],
+  "degraded": false,
+  "provider": "OpenRouter"
+}

@@ -1,25 +1,37 @@
 const express = require("express");
-const { getRepoMeta, fetchRepoFilesAndTree } = require("../services/github");
+const { parseRepoUrl, getRepoMeta, fetchRepoFilesAndTree } = require("../services/github");
 const { analyzeWithFallback } = require("../services/aiOrchestrator");
-const { getCached, saveToCache } = require("../services/cache");
+const { getStored, isPinned, saveToCache } = require("../services/cache");
 
 const router = express.Router();
 
+// How long a stored analysis is trusted before it is redone (days)
+const MAX_AGE_DAYS = Number(process.env.CACHE_MAX_AGE_DAYS) || 14;
+
 router.post("/analyze", async (req, res) => {
   const repoUrl = typeof req.body?.repoUrl === "string" ? req.body.repoUrl.trim() : "";
+  const refresh = req.body?.refresh === true;
 
   if (!repoUrl || repoUrl.length > 300) {
     return res.status(400).json({ error: "Please provide a valid repo URL." });
   }
 
   try {
-    const { owner, repo, branch, sha, repoName } = await getRepoMeta(repoUrl);
+    // 1. Database first: parsing the URL needs no network call
+    const { owner, repo } = parseRepoUrl(repoUrl);
+    const repoKey = `${owner}/${repo}`;
 
-    const cached = getCached(repoName, sha);
-    if (cached) {
-      return res.json({ repoName, ...cached, fromCache: true });
+    // Pinned demo repos always come from the database, even when refresh is requested
+    if (!refresh || isPinned(repoKey)) {
+      const stored = getStored(repoKey, MAX_AGE_DAYS);
+      if (stored) {
+        console.log(`Served from database: ${repoKey}`);
+        return res.json({ repoName: repoKey, ...stored, degraded: false, fromCache: true });
+      }
     }
 
+    // 2. Not stored (or expired): fetch the repo and run the AI
+    const { branch, sha, repoName } = await getRepoMeta(repoUrl);
     const { tree, files } = await fetchRepoFilesAndTree(owner, repo, branch);
 
     if (files.length === 0) {
@@ -30,6 +42,7 @@ router.post("/analyze", async (req, res) => {
 
     const analysis = await analyzeWithFallback(repoName, tree, files);
 
+    // 3. Save only real AI results, never the README fallback
     if (!analysis.degraded) {
       saveToCache(repoName, sha, analysis);
     }
@@ -39,6 +52,9 @@ router.post("/analyze", async (req, res) => {
     console.error("Analyze error:", err);
 
     const message = err.message || "";
+    if (message.includes("Only github.com") || message.includes("Could not parse")) {
+      return res.status(400).json({ error: message });
+    }
     if (message.includes("not found")) {
       return res.status(404).json({ error: message });
     }

@@ -1,5 +1,6 @@
 const express = require("express");
 const { personalizeSummary } = require("../services/openRouterClient");
+
 const router = express.Router();
 
 const MAX_NODES = 60;

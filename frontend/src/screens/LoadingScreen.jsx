@@ -6,22 +6,38 @@ const STEPS = ["Fetching repo structure", "Reading key files", "Generating expla
 // the real signal is just "the request is still in flight."
 const STEP_DURATIONS = [3000, 5000, 12000];
 
+// Seconds of waiting before each extra message appears
+const WAKE_AFTER_S = 8;
+const LONG_AFTER_S = 30;
+
 export default function LoadingScreen({ repoUrl }) {
   const [activeStep, setActiveStep] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    const timers = [];
     function advance(i) {
       if (cancelled || i >= STEPS.length - 1) return;
-      setTimeout(() => {
+      const t = setTimeout(() => {
         if (!cancelled) {
           setActiveStep(i + 1);
           advance(i + 1);
         }
       }, STEP_DURATIONS[i]);
+      timers.push(t);
     }
     advance(0);
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      timers.forEach(clearTimeout);
+    };
+  }, []);
+
+  // Counts the seconds the request has been in flight
+  useEffect(() => {
+    const id = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(id);
   }, []);
 
   return (
@@ -41,10 +57,25 @@ export default function LoadingScreen({ repoUrl }) {
             </div>
           ))}
         </div>
+
         <div className="loading-note">
-          This can take up to a minute for larger repos — we're honestly not
-          faking the progress bar, it really is doing that much work.
+          Saved repos load instantly. New repos are analyzed by a free AI model
+          and can take up to a minute or two.
         </div>
+
+        {elapsed >= WAKE_AFTER_S && elapsed < LONG_AFTER_S && (
+          <div className="loading-wake">
+            Waking up the server… the free host sleeps when idle, so the first
+            request can be slow.
+          </div>
+        )}
+
+        {elapsed >= LONG_AFTER_S && (
+          <div className="loading-wake">
+            Still working… free AI models can be busy. Please keep this tab
+            open for another minute.
+          </div>
+        )}
 
         {/* Honest placeholder — we don't know real filenames until the
             request finishes, so these are skeleton shapes, not fake data. */}

@@ -1,6 +1,12 @@
 import { useState } from "react";
 import "./LandingScreen.css";
 
+// Pinned demo repos: saved on the server, so they load instantly with no AI call
+const DEMO_REPOS = [
+  { label: "Handoff", repo: "Aryakhandelwal09/Handoff" },
+  { label: "Folio", repo: "Aryakhandelwal09/FOLIO" },
+];
+
 export default function LandingScreen({ onAnalyze, error, onDismissError }) {
   const [url, setUrl] = useState("");
 
@@ -8,6 +14,11 @@ export default function LandingScreen({ onAnalyze, error, onDismissError }) {
     e.preventDefault();
     if (!url.trim()) return;
     onAnalyze(url.trim());
+  }
+
+  function handleDemo(repo) {
+    setUrl(repo);
+    onAnalyze(repo);
   }
 
   return (
@@ -31,8 +42,23 @@ export default function LandingScreen({ onAnalyze, error, onDismissError }) {
             />
             <button type="submit">Generate</button>
           </form>
+
+          <div className="demo-row">
+            <span className="demo-label">Try an instant demo:</span>
+            {DEMO_REPOS.map((d) => (
+              <button
+                key={d.repo}
+                type="button"
+                className="demo-chip"
+                onClick={() => handleDemo(d.repo)}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+
           <div className="landing-footnote">
-            Works with any public repo · no account needed · try <code>facebook/react</code>
+            Works with any public repo · no account needed · new repos use free AI and can take a minute
           </div>
         </div>
 

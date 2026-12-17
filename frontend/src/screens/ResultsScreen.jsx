@@ -10,6 +10,9 @@ import "./ResultsScreen.css";
 
 const nodeTypes = { handoffNode: GraphNode };
 const TRACE_COLOR = "#ff6b5e";
+// Stable empty arrays, so missing data doesn't change identity on every render
+const NO_NODES = [];
+const NO_ITEMS = [];
 
 function layoutNodes(nodes) {
   const ordered = [...nodes].sort((a, b) => {
@@ -32,7 +35,17 @@ function layoutNodes(nodes) {
 }
 
 export default function ResultsScreen({ analysis, onNewRepo }) {
-  const { repoName, nodes: rawNodes, checklist, summary, degraded, degradedReason } = analysis;
+  const {
+    repoName,
+    summary,
+    degraded,
+    degradedReason,
+    fromCache,
+    nodes: rawNodesIn,
+    checklist: checklistIn
+  } = analysis;
+  const rawNodes = Array.isArray(rawNodesIn) ? rawNodesIn : NO_NODES;
+  const checklist = Array.isArray(checklistIn) ? checklistIn : NO_ITEMS;
 
   const [activeRole, setActiveRole] = useState("fullstack");
   const [selectedNodeId, setSelectedNodeId] = useState(null);
@@ -76,7 +89,8 @@ export default function ResultsScreen({ analysis, onNewRepo }) {
 
   const flowNodes = useMemo(() => {
     return positioned.map(n => {
-      const dimmed = activeRole !== "other" && !n.role.includes(activeRole);
+      const roles = Array.isArray(n.role) ? n.role : [];
+      const dimmed = activeRole !== "other" && roles.length > 0 && !roles.includes(activeRole);
       return {
         id: n.id,
         type: "handoffNode",
@@ -153,7 +167,7 @@ export default function ResultsScreen({ analysis, onNewRepo }) {
   const onNodeMouseEnter = useCallback((_, node) => setHoveredNodeId(node.id), []);
   const onNodeMouseLeave = useCallback(() => setHoveredNodeId(null), []);
 
-  // Degraded mode: both AI providers failed. There's no graph or checklist
+  // Degraded mode: the AI analysis failed. There's no graph or checklist
   // possible without AI, so show the README-based summary plainly instead
   // of trying to render an empty graph and side panel. This check sits
   // after every hook call above so hook order stays identical every render.
@@ -167,6 +181,10 @@ export default function ResultsScreen({ analysis, onNewRepo }) {
         <div className="degraded-notice">
           <h3>Full analysis unavailable</h3>
           <p>{degradedReason}</p>
+          <p className="degraded-hint">
+            Free AI models can be busy. Try again in a few minutes, or open
+            one of the instant demos from the home page.
+          </p>
           <div className="degraded-summary">{summary}</div>
         </div>
       </section>
@@ -176,7 +194,10 @@ export default function ResultsScreen({ analysis, onNewRepo }) {
   return (
     <section className="results-screen">
       <div className="topbar">
-        <div className="repo-pill">{repoName}</div>
+        <div className="repo-pill">
+          {repoName}
+          {fromCache && <span className="saved-badge" title="Loaded from saved results, no AI call">Saved result</span>}
+        </div>
         <div className="topbar-actions">
           <div className="help-wrap">
             <button

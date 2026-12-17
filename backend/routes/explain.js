@@ -1,12 +1,13 @@
 // backend/routes/explain.js
 // POST /api/explain  { repoName, errorText }   (repoName is the one /api/analyze returns)
-// Parses the error, matches files from the cached analysis, asks Gemini for a
-// structured explanation. If Gemini fails, the parsed file matches are still returned.
+// Parses the error, matches files from the stored analysis, asks the AI for a
+// structured explanation. If the AI fails, the parsed file matches are still returned.
 
 const express = require('express');
 const { parseError } = require('../services/errorParser');
 const cache = require('../services/cache');
 const { askOpenRouterJSON } = require('../services/openRouterClient');
+
 const router = express.Router();
 
 const MAX_ERROR_LENGTH = 10000;
@@ -69,11 +70,11 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'Invalid repoName.' });
   }
 
-  // Cap the pasted error so huge logs can't inflate the AI prompt/cost
+  // Cap the pasted error so huge logs can't inflate the AI prompt
   const trimmedError = errorText.slice(0, MAX_ERROR_LENGTH);
 
   try {
-    // getLatest ignores the commit SHA: the explainer only reads what was already analyzed.
+    // getLatest ignores age: the explainer only reads what was already analyzed.
     const cached = cache.getLatest(repoName);
     const analysis = cached ? normalizeAnalysis(cached) : { files: [], architecture: '' };
 
@@ -86,10 +87,10 @@ router.post('/', async (req, res) => {
 
     const base = { kind: parsed.kind, general, matched: parsed.matched, hiddenFrames: parsed.hiddenFrames };
     try {
-      const ai = await askGeminiJSON(buildPrompt({ parsed, matchedInfo, architecture: analysis.architecture, general }));
+      const ai = await askOpenRouterJSON(buildPrompt({ parsed, matchedInfo, architecture: analysis.architecture, general }));
       return res.json({ ...base, explanation: sanitize(ai) });
     } catch (err) {
-      console.error('explain: Gemini failed:', err.message);
+      console.error('explain: AI failed:', err.message);
       return res.json({ ...base, explanation: null, degraded: true });
     }
   } catch (err) {

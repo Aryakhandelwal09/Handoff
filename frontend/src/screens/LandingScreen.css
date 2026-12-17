@@ -83,3 +83,32 @@
   cursor: pointer;
 }
 .error-copy button:hover { border-color: var(--violet); }
+.demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.demo-label {
+  font-size: 13px;
+  color: #8b93a7;
+}
+
+.demo-chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #2a2f3a;
+  background: #12151c;
+  color: #cfd5e6;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.demo-chip:hover {
+  border-color: #7c8cff;
+  color: #fff;
+}

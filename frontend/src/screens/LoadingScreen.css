@@ -68,3 +68,14 @@
   0%, 100% { opacity: 0.35; }
   50% { opacity: 0.8; }
 }
+.loading-wake {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid #2a2f3a;
+  border-radius: 10px;
+  background: #12151c;
+  color: #cfd5e6;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}

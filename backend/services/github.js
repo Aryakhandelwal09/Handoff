@@ -7,8 +7,8 @@ const NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 function parseRepoUrl(url) {
   let cleaned = String(url).trim();
 
-  // Only github.com links are allowed (prevents the backend being pointed elsewhere)
-  const hostMatch = cleaned.match(/^(?:https?:\/\/)?(?:www\.)?([^/]+)\//i);
+  // Only reject when the first segment is a real host (contains a dot) other than github.com
+  const hostMatch = cleaned.match(/^(?:https?:\/\/)?(?:www\.)?([^/]+\.[^/]+)\//i);
   if (hostMatch && hostMatch[1].toLowerCase() !== "github.com") {
     throw new Error("Only github.com repo links are supported.");
   }
@@ -71,7 +71,7 @@ async function fetchDefaultBranch(owner, repo) {
 }
 
 /**
- * Cheap, separate call used purely to check cache validity — fetching
+ * Cheap, separate call used to record which commit was analyzed — fetching
  * just the branch's latest commit SHA is much lighter than pulling the
  * full file tree.
  */
@@ -86,8 +86,7 @@ async function getLatestCommitSha(owner, repo, branch) {
 }
 
 /**
- * Combines parsing + branch + SHA lookup — everything needed to decide
- * whether a cached result is still valid, without touching the file tree.
+ * Combines parsing + branch + SHA lookup, without touching the file tree.
  */
 async function getRepoMeta(repoUrl) {
   const { owner, repo } = parseRepoUrl(repoUrl);
@@ -128,11 +127,12 @@ async function fetchFileContent(owner, repo, path, branch) {
 /**
  * The expensive part: full file tree + selected file contents.
  * Takes an already-known branch (from getRepoMeta) so we don't fetch it twice.
+ * Kept small (12 files, 20,000 characters) so free AI models answer faster.
  */
 async function fetchRepoFilesAndTree(owner, repo, branch) {
   const tree = await fetchFileTree(owner, repo, branch);
 
-  const candidatePaths = selectCandidateFiles(tree, 20);
+  const candidatePaths = selectCandidateFiles(tree, 12);
 
   // Fetched in parallel — much faster than one-by-one, order is preserved
   const contents = await Promise.all(
@@ -143,7 +143,7 @@ async function fetchRepoFilesAndTree(owner, repo, branch) {
     .map((path, i) => ({ path, content: contents[i] }))
     .filter(f => f.content !== null);
 
-  const files = truncateFiles(fetched, 500, 50000);
+  const files = truncateFiles(fetched, 300, 20000);
 
   return { tree, files };
 }

@@ -116,3 +116,20 @@
 .canvas-wrap .react-flow__controls-button:hover { background: var(--surface-2); }
 .canvas-wrap .react-flow__controls-button svg { fill: var(--text); }
 .legend { background: var(--panel); border-color: var(--line); }
+.saved-badge {
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #2a2f3a;
+  background: #12151c;
+  color: #8b93a7;
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.degraded-hint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #8b93a7;
+}

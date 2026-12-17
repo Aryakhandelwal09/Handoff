@@ -1,0 +1,197 @@
+{
+  "summary": "Handoff is a full-stack onboarding assistant that analyzes public GitHub repositories and generates a visual, node-graph reading path to help new developers understand a codebase. The backend (Node/Express) fetches repo data via GitHub API, orchestrates AI analysis (Claude via Anthropic/OpenRouter), and returns structured onboarding data. The frontend (React/Vite) renders an interactive flow diagram with a side panel for file details and a localStorage-backed checklist.",
+  "nodes": [
+    {
+      "id": "readme",
+      "name": "README.md",
+      "path": "/README.md",
+      "category": "config",
+      "role": [
+        "fullstack",
+        "pm"
+      ],
+      "readingOrderStep": 1,
+      "connections": [
+        "backend-server",
+        "frontend-app"
+      ],
+      "explanation": "Project overview, architecture diagram, and local run instructions. Start here to understand the product goal, folder structure, and required environment variables.",
+      "flags": []
+    },
+    {
+      "id": "backend-server",
+      "name": "server.js",
+      "path": "/backend/server.js",
+      "category": "entry",
+      "role": [
+        "backend",
+        "fullstack"
+      ],
+      "readingOrderStep": 2,
+      "connections": [
+        "backend-analyze-route",
+        "backend-rate-limiter"
+      ],
+      "explanation": "Express entry point: configures CORS, trusts proxy for real IPs, mounts three rate-limited API routes (/api/analyze, /api/summary, /api/explain) and a health check. Shows how the backend protects AI quota per IP.",
+      "flags": [
+        "no request validation middleware — relies on route-level checks"
+      ]
+    },
+    {
+      "id": "backend-analyze-route",
+      "name": "analyze.js",
+      "path": "/backend/routes/analyze.js",
+      "category": "core",
+      "role": [
+        "backend"
+      ],
+      "readingOrderStep": 3,
+      "connections": [
+        "backend-ai-orchestrator",
+        "backend-github"
+      ],
+      "explanation": "Main POST /api/analyze handler. Clones/fetches repo file tree via GitHub service, selects relevant files, calls AI orchestrator to generate summary/nodes/checklist, caches result, returns structured onboarding JSON.",
+      "flags": [
+        "no comments — ask a teammate for flow details"
+      ]
+    },
+    {
+      "id": "backend-ai-orchestrator",
+      "name": "aiOrchestrator.js",
+      "path": "/backend/services/aiOrchestrator.js",
+      "category": "core",
+      "role": [
+        "backend"
+      ],
+      "readingOrderStep": 4,
+      "connections": [],
+      "explanation": "Coordinates multi-step AI prompts: first summarizes the repo, then extracts file nodes with reading order, finally generates a checklist. Handles prompt templating, model selection, and response parsing.",
+      "flags": [
+        "dense prompt logic — modifying prompts affects output quality significantly"
+      ]
+    },
+    {
+      "id": "backend-github",
+      "name": "github.js",
+      "path": "/backend/services/github.js",
+      "category": "core",
+      "role": [
+        "backend"
+      ],
+      "readingOrderStep": 5,
+      "connections": [],
+      "explanation": "Wraps GitHub REST API: fetches repo metadata, file tree, and file contents using the backend's GITHUB_TOKEN (raises public rate limit to 5k/hr). Handles pagination and large file truncation.",
+      "flags": [
+        "no retry/backoff on rate limit — may fail silently under load"
+      ]
+    },
+    {
+      "id": "backend-rate-limiter",
+      "name": "rateLimiter.js",
+      "path": "/backend/middleware/rateLimiter.js",
+      "category": "config",
+      "role": [
+        "backend"
+      ],
+      "readingOrderStep": null,
+      "connections": [
+        "backend-server"
+      ],
+      "explanation": "In-memory IP-based rate limiter with sliding window and periodic cleanup. Three tiers protect AI endpoints: 10 analyses/hr, 20 explains/hr, 30 summaries/hr. Resets on server restart — fine for single-instance deploys.",
+      "flags": [
+        "not distributed — will not work across multiple backend instances"
+      ]
+    },
+    {
+      "id": "frontend-app",
+      "name": "App.jsx",
+      "path": "/frontend/src/App.jsx",
+      "category": "entry",
+      "role": [
+        "frontend",
+        "fullstack"
+      ],
+      "readingOrderStep": 6,
+      "connections": [
+        "frontend-results"
+      ],
+      "explanation": "Root React component managing three-screen state machine (landing → loading → results). Calls POST /api/analyze, handles errors, passes analysis data to ResultsScreen. Uses VITE_API_BASE env var for backend URL.",
+      "flags": []
+    },
+    {
+      "id": "frontend-results",
+      "name": "ResultsScreen.jsx",
+      "path": "/frontend/src/screens/ResultsScreen.jsx",
+      "category": "core",
+      "role": [
+        "frontend"
+      ],
+      "readingOrderStep": 7,
+      "connections": [
+        "frontend-graph-node",
+        "frontend-side-panel"
+      ],
+      "explanation": "Renders the reactflow canvas with nodes/edges from analysis data. Handles node selection, side panel display, checklist persistence in localStorage (per repo), and 'New Repo' reset.",
+      "flags": [
+        "localStorage keyed by repo URL — clearing cache requires manual devtools action"
+      ]
+    },
+    {
+      "id": "frontend-graph-node",
+      "name": "GraphNode.jsx",
+      "path": "/frontend/src/components/GraphNode.jsx",
+      "category": "core",
+      "role": [
+        "frontend"
+      ],
+      "readingOrderStep": 8,
+      "connections": [
+        "frontend-results"
+      ],
+      "explanation": "Custom reactflow node component: displays file icon, name, category badge, and reading-order number. Handles selection highlight and click-to-open-side-panel interaction.",
+      "flags": [
+        "no comments — styling coupled to CSS module"
+      ]
+    },
+    {
+      "id": "frontend-side-panel",
+      "name": "SidePanel.jsx",
+      "path": "/frontend/src/components/SidePanel.jsx",
+      "category": "core",
+      "role": [
+        "frontend"
+      ],
+      "readingOrderStep": null,
+      "connections": [
+        "frontend-results"
+      ],
+      "explanation": "Slide-over panel showing selected file's explanation, summary, and 'Explain more' button that calls POST /api/explain. Displays AI-generated markdown with syntax highlighting.",
+      "flags": [
+        "calls explain API on demand — may hit rate limit if clicked rapidly"
+      ]
+    }
+  ],
+  "checklist": [
+    {
+      "text": "Clone repo, copy backend/.env.example to backend/.env and fill ANTHROPIC_API_KEY and GITHUB_TOKEN"
+    },
+    {
+      "text": "Run backend: cd backend && npm install && node server.js (verify health at http://localhost:3001/health)",
+      "warning": "Requires Node 18+ for native fetch"
+    },
+    {
+      "text": "Run frontend: cd frontend && cp .env.local.example .env.local && npm install && npm run dev"
+    },
+    {
+      "text": "Open http://localhost:5173, paste a public GitHub URL (e.g. https://github.com/facebook/react), click Analyze"
+    },
+    {
+      "text": "Explore the node graph: click nodes to open side panel, use 'Explain more', check off checklist items (persists in localStorage)"
+    },
+    {
+      "text": "Read backend/routes/analyze.js → backend/services/aiOrchestrator.js → backend/services/github.js to trace the analysis pipeline"
+    }
+  ],
+  "degraded": false,
+  "provider": "OpenRouter"
+}

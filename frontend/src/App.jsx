@@ -5,6 +5,9 @@ import ResultsScreen from "./screens/ResultsScreen";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:3001";
 
+// A new analysis can take up to ~2 minutes on the free tier (server wake-up + free AI models)
+const REQUEST_TIMEOUT_MS = 170000;
+
 export default function App() {
   const [screen, setScreen] = useState("landing"); // landing | loading | results
   const [repoUrl, setRepoUrl] = useState("");
@@ -20,12 +23,24 @@ export default function App() {
       const res = await fetch(`${API_BASE}/api/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoUrl: url })
+        body: JSON.stringify({ repoUrl: url }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       });
-      const data = await res.json();
 
-      if (!res.ok) {
-        setError(data.error || "Something went wrong analyzing that repo.");
+      // The server may answer with non-JSON (e.g. a proxy error page while it wakes up)
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data) {
+        if (res.status === 429) {
+          setError(data?.error || "Too many requests — please try again in a few minutes.");
+        } else {
+          setError(data?.error || "Something went wrong analyzing that repo. Please try again.");
+        }
         setScreen("landing");
         return;
       }
@@ -33,7 +48,11 @@ export default function App() {
       setAnalysis(data);
       setScreen("results");
     } catch (err) {
-      setError("Couldn't reach the server — is the backend running?");
+      if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+        setError("This is taking too long — the free server or AI may be busy. Please try again in a minute, or try an instant demo.");
+      } else {
+        setError("Couldn't reach the server. It may be waking up — please try again in a minute.");
+      }
       setScreen("landing");
     }
   }
