@@ -43,4 +43,4 @@ npm run dev                # runs on http://localhost:5173 (or similar)
   keyed per repo.
 - The backend uses its own GitHub token purely to raise the API rate limit for
   public repos (5,000/hr instead of 60/hr) — not for accessing private data.
-- Node.js `fetch` requires Node 18+.
+- Requires Node 20+.
